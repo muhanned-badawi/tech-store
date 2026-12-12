@@ -1,5 +1,8 @@
 # متجر تِك — Tech Store
 
+**المتجر / Live shop:** <https://muhanned-badawi.github.io/tech-store/>
+**لوحة الإدارة / Admin:** <https://muhanned-badawi.github.io/tech-store/#/admin>
+
 متجر إلكتروني للهواتف والإلكترونيات بالعربية والإنجليزية، مع وضع فاتح/داكن، ودفع يدوي (بنكك، فوري، أوكاش) برفع إشعار الدفع، ولوحة إدارة كاملة.
 يعمل على **Firebase (Firestore + Authentication)** ويمكن نشره مجانًا على **GitHub Pages** أو **Firebase Hosting**.
 
