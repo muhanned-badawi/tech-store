@@ -1,0 +1,110 @@
+rules_version = '2';
+
+// Security rules for the shop. Deploy with: firebase deploy --only firestore:rules
+// (or paste into Firebase console → Firestore → Rules → Publish).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function str(v, min, max) {
+      return v is string && v.size() >= min && v.size() <= max;
+    }
+    function path(coll, id) {
+      return /databases/$(database)/documents/$(coll)/$(id);
+    }
+
+    // Admin accounts are added by hand in the Firebase console (document id = user UID).
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /categories/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /products/{id} {
+      allow read: if isAdmin() || resource.data.hidden == false;
+      allow write: if isAdmin();
+    }
+
+    match /locations/{id} {
+      allow read: if isAdmin() || resource.data.enabled == true;
+      allow write: if isAdmin();
+    }
+
+    match /paymentMethods/{id} {
+      allow read: if isAdmin() || resource.data.enabled == true;
+      allow write: if isAdmin();
+    }
+
+    // Full order with customer contact details: admins only (customers can create once).
+    match /orders/{orderId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if
+        existsAfter(path('receipts', orderId))
+        && existsAfter(path('orderStatus', orderId))
+        && request.resource.data.keys().hasOnly([
+             'items', 'subtotal', 'deliveryFee', 'total', 'currency',
+             'locationId', 'locationName', 'paymentMethodId', 'paymentMethodName',
+             'customer', 'status', 'paymentReview', 'reviewNote', 'receipt', 'createdAt'])
+        && request.resource.data.status == 'awaiting_payment'
+        && request.resource.data.paymentReview == 'pending'
+        && request.resource.data.reviewNote == ''
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.subtotal is number
+        && request.resource.data.subtotal > 0
+        && request.resource.data.deliveryFee is number
+        && request.resource.data.total == request.resource.data.subtotal + request.resource.data.deliveryFee
+        && str(request.resource.data.customer.name, 2, 100)
+        && str(request.resource.data.customer.phone, 6, 30)
+        && str(request.resource.data.customer.address, 3, 300)
+        && str(request.resource.data.customer.email, 0, 120)
+        && str(request.resource.data.customer.notes, 0, 1000)
+        && request.resource.data.createdAt == request.time
+        // Delivery fee must match the owner's configured fee for that location.
+        && get(path('locations', request.resource.data.locationId)).data.enabled == true
+        && get(path('locations', request.resource.data.locationId)).data.fee == request.resource.data.deliveryFee
+        && get(path('paymentMethods', request.resource.data.paymentMethodId)).data.enabled == true;
+    }
+
+    // Public, contact-free view of an order so the customer can follow its status by order ID.
+    match /orderStatus/{orderId} {
+      allow get: if true;
+      allow list, update, delete: if isAdmin();
+      allow create: if
+        existsAfter(path('orders', orderId))
+        && !exists(path('orders', orderId))
+        && request.resource.data.status == 'awaiting_payment'
+        && request.resource.data.paymentReview == 'pending'
+        && request.resource.data.total == getAfter(path('orders', orderId)).data.total;
+    }
+
+    // Payment proof (image or PDF as a data URL). Private: only admins can read it.
+    match /receipts/{orderId} {
+      allow read, delete: if isAdmin();
+      allow update: if false;
+      allow create: if
+        existsAfter(path('orders', orderId))
+        && !exists(path('orders', orderId))
+        && request.resource.data.keys().hasOnly(['dataUrl', 'name', 'type', 'size', 'createdAt'])
+        && request.resource.data.type in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 1000000
+        && request.resource.data.dataUrl.split(';')[0] == 'data:' + request.resource.data.type
+        && str(request.resource.data.name, 1, 200)
+        && request.resource.data.createdAt == request.time;
+    }
+  }
+}
